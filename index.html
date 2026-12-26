@@ -155,6 +155,7 @@ const ficha=p=>`<div class="ct">${av(p,'lg')}</div>`+F('Ativo:',p.Situacao,'ok')
 const iso=d=>{d=String(d||'');return d.includes('/')?(/^\d{4}/.test(d)?d.replace(/\//g,'-'):d.split('/').reverse().join('-')):d};
 const mkL=(pr,au,oc,lq)=>[...pr.map(r=>({t:'P',d:iso(r.Data),r})),...au.map(r=>({t:'A',d:iso(r.Data),r})),...oc.map(r=>({t:'V',d:iso(r.Data),r})),...lq.map(r=>({t:r.Tipo_Falta==='Falta vermelha'?'LV':'LA',d:iso(r.Data_Liquidacao),q:Number(r.Quantidade)||0}))].filter(x=>x.d);
 const pend=L=>{const c=k=>L.filter(x=>x.t===k).length,q=k=>L.filter(x=>x.t===k).reduce((n,x)=>n+x.q,0);return{A:Math.max(0,c('A')-q('LA')),V:Math.max(0,c('V')-q('LV'))}};
+const redim=f=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const k=Math.min(1,640/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(b=>b?ok(b):no(new Error('foto')),'image/jpeg',.8)};i.onerror=()=>no(new Error('foto'));i.src=URL.createObjectURL(f)});
 const V={
   async inicio(el){
     const [a,p,t,pr,at,au]=await Promise.all([cnt('Alunos',{Ativo:true}),cnt('Professores',{Situacao:true}),cnt('Turma'),cnt('Presencas',{Ativo:true}),cnt('Presencas',{Ativo:true,Atrasado:'Sim'}),cnt('Ausencia',{Ativo:true})]);
@@ -164,7 +165,7 @@ const V={
     <div class="pn"><div>${c('🧑‍🎓','Alunos',a)}${c('🧑‍🏫','Professores',p)}${c('🏫','Turmas',t)}${c('✅','Presentes',pr)}</div><div>${c('❌','Ausentes',au)}${c('🕜','Atrasados',at)}</div></div>
     ${b('alunos','🧑‍🎓 Alunos')}${b('presencas','📡 Presenças')}${b('relatorios','📑 Relatórios')}${b('professores','🧑‍🏫 Professores')}${b('turmas','🏫 Turma')}`;
   },
-  async alunos(el){el.innerHTML=tela('Alunos','<div id="lt"></div>');listar($('#lt'),await rows('Alunos',{Ativo:true}),AL,r=>li(r,'aluno'))},
+  async alunos(el){el.innerHTML=tela('Alunos',(ctx.funcao==='Administrador(a)'?'<button class="bt" data-go="novoAluno" style="width:auto;margin:6px 0 10px;padding:9px 16px">+ Novo aluno</button>':'')+'<div id="lt"></div>');listar($('#lt'),await rows('Alunos',{Ativo:true}),AL,r=>li(r,'aluno'))},
   async presencas(el){el.innerHTML=tela('Presenças em Tempo Real','<div id="lt"></div>');listar($('#lt'),await rows('Presencas',{Ativo:true}),AL,r=>li(r,''))},
   async relatorios(el){el.innerHTML=tela('Relatório','<div id="lt"></div>');listar($('#lt'),await rows('Alunos',{Ativo:true}),AL,r=>li(r,'relAluno'))},
   async professores(el){el.innerHTML=tela('Professores','<div id="lt"></div>');listar($('#lt'),await rows('Professores',{Situacao:true}),[],liP,'Pesquisar professor...')},
@@ -247,6 +248,39 @@ const V={
       const {error}=await db.from('Liquidacoes_Faltas').insert({id_aluno:id,Escola_id:ctx.escola,Motivo:mt,Nome_Administrador:ctx.nome,Tipo_Falta:tp,Quantidade:q,Data_Liquidacao:hojeISO().replace(/-/g,'/')});
       if(error){e.textContent='Não foi possível liquidar. Tente novamente.';$('#lq').disabled=false;return}
       atras();
+    };
+  },
+  async novoAluno(el){
+    const op=a=>a.map(v=>`<option>${v}</option>`).join('');
+    const C=['Creche','Iniciação',...Array.from({length:13},(_,i)=>`${i+1}ª Classe`)];
+    el.innerHTML=tela('Cadastrar Aluno',`<div class="ct"><span class="av lg" id="pv" data-i="+"></span></div>
+    <label class="bt" style="display:block;text-align:center;width:auto;margin:6px auto 10px;padding:10px 18px;cursor:pointer">Escolher Foto<input id="ft" type="file" accept="image/*" hidden></label>
+    <input class="in" id="n1" placeholder="Nome Completo" autocomplete="off">
+    <input class="in" id="n2" placeholder="Data de nascimento (DD/MM/AAAA)" inputmode="numeric" maxlength="10">
+    <select class="in" id="n3">${op(['Masculino','Feminino'])}</select>
+    <select class="in" id="n4">${op(C)}</select>
+    <select class="in" id="n5">${op(['A','B','C','D','E','F'])}</select>
+    <select class="in" id="n6">${op(['Manhã','Tarde','Noite'])}</select>
+    <input class="in" id="n7" placeholder="Número do aluno" inputmode="numeric">
+    <input class="in" id="n8" placeholder="Código RFID" autocomplete="off">
+    <input class="in" id="n9" placeholder="Telefone do encarregado" inputmode="tel">
+    <textarea id="n0" placeholder="Observações (Opcional)"></textarea>
+    <p class="er" id="e4" role="alert"></p><button class="bt" id="sv" style="width:auto;margin:10px auto;display:block;padding:10px 26px">Guardar Aluno</button>`);
+    let blob=null;
+    $('#ft').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{blob=await redim(f);$('#pv').innerHTML=`<img src="${URL.createObjectURL(blob)}" alt="">`}catch{$('#e4').textContent='Não foi possível ler a foto. Tenta outra.'}};
+    $('#sv').onclick=async()=>{
+      const e=$('#e4'),v=i=>$('#'+i).value.trim();e.textContent='';
+      if(!blob){e.textContent='Escolhe a foto do aluno!';return}
+      if(!v('n1')||!v('n7')||!v('n8')||!v('n9')){e.textContent='Preenche o nome, o número, o código RFID e o telefone!';return}
+      if(!/^\d{2}\/\d{2}\/\d{4}$/.test(v('n2'))){e.textContent='Escreve a data no formato DD/MM/AAAA!';return}
+      $('#sv').disabled=true;
+      try{
+        const nome=`aluno_${Date.now()}.jpg`,st=db.storage.from('Alunos_Fotos');
+        const u=await st.upload(nome,blob,{contentType:'image/jpeg'});if(u.error)throw u.error;
+        const {error}=await db.from('Alunos').insert({Nome_Completo:v('n1'),Data_Nascimento:v('n2'),Genero:v('n3'),Classe:v('n4'),Turma:v('n5'),Turno:v('n6'),Numero_Aluno:v('n7'),RFID_UID:v('n8'),Telefone:v('n9'),Observacoes:v('n0'),Imagem:st.getPublicUrl(nome).data.publicUrl,Escola_id:ctx.escola,Ativo:true});
+        if(error)throw error;
+        alert('Aluno cadastrado com sucesso!');atras();
+      }catch(x){e.textContent=x.code==='23505'?'Já existe um aluno com este número ou código RFID.':'Não foi possível guardar. Verifica a ligação e tenta novamente.';$('#sv').disabled=false;console.error(x)}
     };
   },
   async presenca(el,id){
