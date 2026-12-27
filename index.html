@@ -156,6 +156,40 @@ const iso=d=>{d=String(d||'');return d.includes('/')?(/^\d{4}/.test(d)?d.replace
 const mkL=(pr,au,oc,lq)=>[...pr.map(r=>({t:'P',d:iso(r.Data),r})),...au.map(r=>({t:'A',d:iso(r.Data),r})),...oc.map(r=>({t:'V',d:iso(r.Data),r})),...lq.map(r=>({t:r.Tipo_Falta==='Falta vermelha'?'LV':'LA',d:iso(r.Data_Liquidacao),q:Number(r.Quantidade)||0}))].filter(x=>x.d);
 const pend=L=>{const c=k=>L.filter(x=>x.t===k).length,q=k=>L.filter(x=>x.t===k).reduce((n,x)=>n+x.q,0);return{A:Math.max(0,c('A')-q('LA')),V:Math.max(0,c('V')-q('LV'))}};
 const redim=f=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const k=Math.min(1,640/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(b=>b?ok(b):no(new Error('foto')),'image/jpeg',.8)};i.onerror=()=>no(new Error('foto'));i.src=URL.createObjectURL(f)});
+const novo=(go,t,id)=>ctx.funcao==='Administrador(a)'?`<button class="bt" data-go="${go}"${id?` data-id="${esc(id)}"`:''} style="width:auto;margin:6px 0 10px;padding:9px 16px">${t}</button>`:'';
+const subirFoto=async(bk,pf,blob)=>{const n=`${pf}_${Date.now()}.jpg`,st=db.storage.from(bk),u=await st.upload(n,blob,{contentType:'image/jpeg'});if(u.error)throw u.error;return st.getPublicUrl(n).data.publicUrl};
+const CLASSES=['Creche','Iniciação',...Array.from({length:13},(_,i)=>`${i+1}ª Classe`)],TURNOS=['Manhã','Tarde','Noite'];
+const hhmmss=v=>v&&v.length===5?v+':00':v||'';
+const lerHoras=()=>['h1','h2','h3','h4'].map(i=>hhmmss($('#'+i).value));
+const erroHoras=t=>t.some(x=>!x)?'Escolhe as quatro horas!':!(t[0]<t[1]&&t[1]<=t[2])?'A tolerância deve ser depois da entrada e não pode passar da hora de fechar a presença.':'';
+const calForm=(el,tit,r,salvar)=>{
+  const op=a=>a.map(v=>`<option>${esc(v)}</option>`).join(''),lb=x=>`<p class="f"><b>${x}</b></p>`;
+  el.innerHTML=tela(tit,`${lb('Data inicial')}<input class="in" type="date" id="c1">${lb('Data final')}<input class="in" type="date" id="c2">${lb('Tipo')}<select class="in" id="c3">${op(['Dia letivo','Dia não letivo','Pausa pedagógica','Feriado','Férias','Atividade escolar','Provas/Exames'])}</select>${lb('Descrição')}<input class="in" id="c4" placeholder="Descrição" autocomplete="off">${lb('Aplicação')}<select class="in" id="c5">${op(['Toda a escola',...CLASSES])}</select><p class="er" id="e8" role="alert"></p><button class="bt" id="sv" style="width:auto;margin:14px auto;display:block;padding:10px 26px">Guardar calendário</button>`);
+  const set=(i,v)=>{if(v!=null)$('#'+i).value=v};
+  set('c1',r.Data_Inicial);set('c2',r.Data_Final);set('c3',r.Tipo);set('c4',r.Descricao);set('c5',r.Aplicacao);
+  $('#sv').onclick=async()=>{
+    const e=$('#e8'),v=i=>$('#'+i).value.trim();e.textContent='';
+    if(!v('c1')||!v('c2')||!v('c4')){e.textContent='Preenche as datas e a descrição!';return}
+    if(v('c2')<v('c1')){e.textContent='A data final não pode ser antes da inicial!';return}
+    $('#sv').disabled=true;
+    try{await salvar({Data_Inicial:v('c1'),Data_Final:v('c2'),Tipo:v('c3'),Descricao:v('c4'),Aplicacao:v('c5')});atras()}
+    catch(x){e.textContent=x.message==='sem permissão'?'Sem permissão para alterar. Verifica as regras (RLS) no Supabase.':'Não foi possível guardar. Tenta novamente.';$('#sv').disabled=false;console.error(x)}
+  };
+};
+const acoes=(go,id,ativo)=>ctx.funcao!=='Administrador(a)'?'':`<div class="dp" style="margin-top:14px"><button class="bt" data-go="${go}" data-id="${esc(id)}">✏️ Editar Perfil</button>${ativo?'<button class="bt r" data-ac="eliminar">🗑️ Eliminar</button>':'<button class="bt g" data-ac="restaurar">Restaurar</button>'}</div>`;
+const ligarAc=(el,t,c,id,quem,extra)=>el.querySelectorAll('[data-ac]').forEach(b=>b.onclick=async()=>{
+  const el2=b.dataset.ac==='eliminar',art=quem==='aluno'?'este aluno':'este professor';
+  if(!confirm(el2?`Tem certeza que deseja eliminar ${art}?`:`Deseja restaurar ${art}?`))return;
+  b.disabled=true;
+  try{
+    const {data,error}=await db.from(t).update({[c]:!el2}).eq('id',id).select();
+    if(error)throw error;if(!data.length)throw new Error('sem permissão');
+    let aviso='';
+    if(extra){const r=await extra(!el2);if(r.error)aviso=' Atenção: não foi possível alterar o acesso (login) deste utilizador.'}
+    alert((quem==='aluno'?(el2?'Aluno eliminado!':'Aluno restaurado!'):(el2?'Professor eliminado!':'Professor restaurado!'))+aviso);
+    mostrar(cur[0],cur[1]);
+  }catch(x){b.disabled=false;alert(x.message==='sem permissão'?'Sem permissão para alterar. Verifica as regras (RLS) no Supabase.':'Não foi possível concluir. Tenta novamente.');console.error(x)}
+});
 const V={
   async inicio(el){
     const [a,p,t,pr,at,au]=await Promise.all([cnt('Alunos',{Ativo:true}),cnt('Professores',{Situacao:true}),cnt('Turma'),cnt('Presencas',{Ativo:true}),cnt('Presencas',{Ativo:true,Atrasado:'Sim'}),cnt('Ausencia',{Ativo:true})]);
@@ -168,9 +202,9 @@ const V={
   async alunos(el){el.innerHTML=tela('Alunos',(ctx.funcao==='Administrador(a)'?'<button class="bt" data-go="novoAluno" style="width:auto;margin:6px 0 10px;padding:9px 16px">+ Novo aluno</button>':'')+'<div id="lt"></div>');listar($('#lt'),await rows('Alunos',{Ativo:true}),AL,r=>li(r,'aluno'))},
   async presencas(el){el.innerHTML=tela('Presenças em Tempo Real','<div id="lt"></div>');listar($('#lt'),await rows('Presencas',{Ativo:true}),AL,r=>li(r,''))},
   async relatorios(el){el.innerHTML=tela('Relatório','<div id="lt"></div>');listar($('#lt'),await rows('Alunos',{Ativo:true}),AL,r=>li(r,'relAluno'))},
-  async professores(el){el.innerHTML=tela('Professores','<div id="lt"></div>');listar($('#lt'),await rows('Professores',{Situacao:true}),[],liP,'Pesquisar professor...')},
+  async professores(el){el.innerHTML=tela('Professores',novo('novoProf','+ Novo professor')+'<div id="lt"></div>');listar($('#lt'),await rows('Professores',{Situacao:true}),[],liP,'Pesquisar professor...')},
   async turmas(el){
-    const d=await rows('Turma');el.innerHTML=tela('Gestão de Turmas','<div id="lt"></div>');
+    const d=await rows('Turma');el.innerHTML=tela('Gestão de Turmas',novo('novaTurma','+ Nova turma')+'<div id="lt"></div>');
     const lt=$('#lt');lt.innerHTML='<div class="fl"><input type="search" id="q" placeholder="🔍 Pesquisar turma..." aria-label="Pesquisar turma"></div><div id="ul"></div>';
     const draw=()=>{const q=lt.querySelector('#q').value.toLowerCase();lt.querySelector('#ul').innerHTML=d.filter(r=>`${r.Selecionar_Classe} ${r.Selecionar_Turma}`.toLowerCase().includes(q)).map(liT).join('')||'<p class="mut">Nenhuma turma registada.</p>'};
     lt.oninput=draw;draw();
@@ -179,20 +213,52 @@ const V={
   async inativosP(el){el.innerHTML=tela('Professores eliminados','<div id="lt"></div>');listar($('#lt'),await rows('Professores',{Situacao:false}),[],liP,'Pesquisar aluno...')},
   async aluno(el,id){
     const a=await one('Alunos',id);
-    el.innerHTML=tela('Perfil do Aluno',`<div class="ct">${av(a,'lg')}</div>`+F('Ativo:',a.Ativo,'ok')+F('Nome Completo:',a.Nome_Completo)+F('Data de Nascimento:',a.Data_Nascimento)+F('Género:',a.Genero)+F('Classe:',a.Classe)+F('Turma:',a.Turma)+F('Turno:',a.Turno)+F('Número do Aluno:',a.Numero_Aluno)+F('Código RFID:',a.RFID_UID)+F('Telefone do encarregado:',a.Telefone)+F('Observações:',a.Observacoes));
+    el.innerHTML=tela('Perfil do Aluno',`<div class="ct">${av(a,'lg')}</div>`+F('Ativo:',a.Ativo,'ok')+F('Nome Completo:',a.Nome_Completo)+F('Data de Nascimento:',a.Data_Nascimento)+F('Género:',a.Genero)+F('Classe:',a.Classe)+F('Turma:',a.Turma)+F('Turno:',a.Turno)+F('Número do Aluno:',a.Numero_Aluno)+F('Código RFID:',a.RFID_UID)+F('Telefone do encarregado:',a.Telefone)+F('Observações:',a.Observacoes)+acoes('editarAluno',id,a.Ativo===true));
+    ligarAc(el,'Alunos','Ativo',id,'aluno');
   },
-  async professor(el,id){el.innerHTML=tela('Perfil do Professor',ficha(await one('Professores',id)))},
+  async professor(el,id){const p=await one('Professores',id);el.innerHTML=tela('Perfil do Professor',ficha(p)+acoes('editarProf',id,p.Situacao===true));ligarAc(el,'Professores','Situacao',id,'professor',v=>db.from('Perfis').update({Ativo:v}).eq('Professor_id',id))},
   async perfil(el){el.innerHTML=tela('Meu Perfil',ficha(profOk()?await one('Professores',ctx.prof):{Nome_Completo:ctx.nome}))},
   async calendario(el){
-    const d=await rows('Calendario_Escolar');
-    el.innerHTML=tela('Calendário Escolar',d.map(r=>`<div class="card"><div>Data inicial: ${esc(r.Data_Inicial)}</div><div>Data final: ${esc(r.Data_Final)}</div><div>Tipo: ${esc(r.Tipo)}</div><div>Descrição: ${esc(r.Descricao)}</div><div>Aplicação: ${esc(r.Aplicacao)}</div></div>`).join('')||'<p class="mut">Nenhum período registado.</p>');
+    const d=(await rows('Calendario_Escolar')).sort((a,b)=>String(a.Data_Inicial).localeCompare(String(b.Data_Inicial))),adm=ctx.funcao==='Administrador(a)';
+    el.innerHTML=tela('Calendário Escolar',(adm?'<button class="bt" data-go="novoCal" style="width:auto;margin:6px auto 10px;display:block;padding:9px 18px">Adicionar Período</button>':'')+(d.map(r=>`<div class="card"${adm?` data-go="editarCal" data-id="${esc(r.id)}" tabindex="0"`:''}><div>Data inicial: ${esc(r.Data_Inicial)}</div><div>Data final: ${esc(r.Data_Final)}</div><div>Tipo: ${esc(r.Tipo)}</div><div>Descrição: ${esc(r.Descricao)}</div><div>Aplicação: ${esc(r.Aplicacao)}</div></div>`).join('')||'<p class="mut">Nenhum período registado.</p>'));
   },
+  async novoCal(el){calForm(el,'Adicionar Calendário',{},async d=>{const {error}=await db.from('Calendario_Escolar').insert({...d,Escola_id:ctx.escola,Ativo:true});if(error)throw error;alert('Calendário adicionado com sucesso!')})},
+  async editarCal(el,id){const r=await one('Calendario_Escolar',id);calForm(el,'Editar Calendário',r,async d=>{const {data,error}=await db.from('Calendario_Escolar').update(d).eq('id',id).select();if(error)throw error;if(!data.length)throw new Error('sem permissão');alert('Alteração bem sucedida!')})},
   async config(el){
-    el.innerHTML=tela('Configurações','<p class="sub">🕒 Horário</p><div class="dp"><button class="bt" id="cs">Consultar horário</button><button class="bt r" id="oc">Ocultar informação</button></div><div id="hr"></div>');
+    const adm=ctx.funcao==='Administrador(a)',op=a=>a.map(v=>`<option>${esc(v)}</option>`).join(''),h=(i,t)=>`<p class="f"><b>${t}</b></p><input class="in" type="time" step="1" id="${i}">`;
+    el.innerHTML=tela('Configurações',`<p class="sub">🕒 Horário</p><div class="gf"><select id="hc">${op(CLASSES)}</select><select id="ht">${op(TURNOS)}</select></div>${adm?`<div class="gf"><div>${h('h1','Hora de entrada')}${h('h2','Tolerância')}</div><div>${h('h4','Hora de saída')}${h('h3','Hora de fechar presença')}</div></div><p class="er" id="e7" role="alert"></p>`:''}
+    <div class="dp"><button class="bt" id="cs">Consultar horário</button><button class="bt r" id="oc">Ocultar informação</button></div><div id="hr"></div>${adm?'<button class="bt g" id="gc" style="display:block;width:100%;margin:14px 0">⚙️ Guardar Configurações</button>':''}`);
     $('#oc').onclick=()=>$('#hr').innerHTML='';
-    $('#cs').onclick=async()=>{
-      const d=await rows('Horario_Escolar',{Ativo:true});
-      $('#hr').innerHTML=d.map(r=>`<div class="card"><div>${esc(r.Classe)} | Turno: ${esc(r.Turno)}</div><div>Hora de entrada: ${esc(r.Hora_Entrada)} | Tolerância: ${esc(r.Hora_Tolerancia)}</div><div>Hora de fechar presença: ${esc(r.Hora_Fecho_Presenca)}</div><div>Hora de saída: ${esc(r.Hora_Saida)}</div></div>`).join('')||'<p class="mut">Nenhum horário registado.</p>';
+    const consultar=async()=>{
+      const d=await rows('Horario_Escolar',{Ativo:true,Turno:$('#ht').value});
+      $('#hr').innerHTML=d.map(r=>`<div class="card"${adm?` data-go="editarHor" data-id="${esc(r.id)}" tabindex="0"`:''}><div>${esc(r.Classe)} | Turno: ${esc(r.Turno)}</div><div>Hora de entrada: ${esc(r.Hora_Entrada)} | Tolerância: ${esc(r.Hora_Tolerancia)}</div><div>Hora de fechar presença: ${esc(r.Hora_Fecho_Presenca)}</div><div>Hora de saída: ${esc(r.Hora_Saida)}</div></div>`).join('')||'<p class="mut">Nenhum horário registado.</p>';
+    };
+    $('#cs').onclick=consultar;
+    if(adm)$('#gc').onclick=async()=>{
+      const e=$('#e7'),t=lerHoras();e.textContent='';
+      const m=erroHoras(t);if(m){e.textContent=m;return}
+      const c=$('#hc').value,u=$('#ht').value;
+      $('#gc').disabled=true;
+      try{
+        if((await rows('Horario_Escolar',{Ativo:true,Classe:c,Turno:u})).length){e.textContent='Já existe horário para esta classe e turno. Toca no cartão para o editar.';$('#gc').disabled=false;return}
+        const {error}=await db.from('Horario_Escolar').insert({Classe:c,Turno:u,Hora_Entrada:t[0],Hora_Tolerancia:t[1],Hora_Fecho_Presenca:t[2],Hora_Saida:t[3],Escola_id:ctx.escola,Ativo:true});
+        if(error)throw error;alert('Configuração bem sucedida!');consultar();
+      }catch(x){e.textContent='Não foi possível guardar. Tenta novamente.';console.error(x)}
+      $('#gc').disabled=false;
+    };
+  },
+  async editarHor(el,id){
+    const r=await one('Horario_Escolar',id),op=a=>a.map(v=>`<option>${esc(v)}</option>`).join(''),h=(i,t)=>`<p class="f"><b>${t}</b></p><input class="in" type="time" step="1" id="${i}">`;
+    el.innerHTML=tela('Editar Horário',`<div class="gf"><select id="hc">${op(CLASSES)}</select><select id="ht">${op(TURNOS)}</select></div>${h('h1','Hora de entrada')}${h('h2','Tolerância')}${h('h3','Hora de fechar presença')}${h('h4','Hora de saída')}<p class="er" id="e7" role="alert"></p><button class="bt" id="sv" style="width:auto;margin:14px auto;display:block;padding:10px 26px">Guardar Horário</button>`);
+    const set=(i,v)=>{$('#'+i).value=v??''};
+    set('hc',r.Classe);set('ht',r.Turno);set('h1',r.Hora_Entrada);set('h2',r.Hora_Tolerancia);set('h3',r.Hora_Fecho_Presenca);set('h4',r.Hora_Saida);
+    $('#sv').onclick=async()=>{
+      const e=$('#e7'),t=lerHoras();e.textContent='';
+      const m=erroHoras(t);if(m){e.textContent=m;return}
+      $('#sv').disabled=true;
+      const {data,error}=await db.from('Horario_Escolar').update({Classe:$('#hc').value,Turno:$('#ht').value,Hora_Entrada:t[0],Hora_Tolerancia:t[1],Hora_Fecho_Presenca:t[2],Hora_Saida:t[3]}).eq('id',id).select();
+      if(error||!data.length){e.textContent=error?'Não foi possível guardar. Tenta novamente.':'Sem permissão para alterar. Verifica as regras (RLS) no Supabase.';$('#sv').disabled=false;console.error(error);return}
+      alert('Horário alterado com sucesso!');atras();
     };
   },
   async turmaAlunos(el,id){
@@ -202,7 +268,7 @@ const V={
       db.from('Presencas').select('id_aluno,Estado').eq('Data',hoje).eq('Escola_id',ctx.escola),
       db.from('Ausencia').select('id_aluno,Estado').eq('Data',hoje).eq('Escola_id',ctx.escola)])).map(g);
     const est={};au.forEach(r=>est[r.id_aluno]=r.Estado||'Ausente');pr.forEach(r=>est[r.id_aluno]=r.Estado);
-    el.innerHTML=tela('Alunos da Turma','<div id="lt"></div>',`${t.Selecionar_Classe} | Turma: ${sp(t.Selecionar_Turma,'Turma')} | Turno: ${sp(t.Selecionar_Turno,'Turno')}`);
+    el.innerHTML=tela('Alunos da Turma',novo('editarTurma','Editar turma',id)+'<div id="lt"></div>',`${t.Selecionar_Classe} | Turma: ${sp(t.Selecionar_Turma,'Turma')} | Turno: ${sp(t.Selecionar_Turno,'Turno')}`);
     listar($('#lt'),al,[],r=>li(r,'presenca',cor(est[r.id])),'Pesquisar alunos...');
   },
   async relAluno(el,id){
@@ -281,6 +347,128 @@ const V={
         if(error)throw error;
         alert('Aluno cadastrado com sucesso!');atras();
       }catch(x){e.textContent=x.code==='23505'?'Já existe um aluno com este número ou código RFID.':'Não foi possível guardar. Verifica a ligação e tenta novamente.';$('#sv').disabled=false;console.error(x)}
+    };
+  },
+  async novoProf(el){
+    el.innerHTML=tela('Cadastrar Professor',`<div class="ct"><span class="av lg" id="pv" data-i="+"></span></div>
+    <label class="bt" style="display:block;text-align:center;width:auto;margin:6px auto 10px;padding:10px 18px;cursor:pointer">Selecionar Foto<input id="ft" type="file" accept="image/*" hidden></label>
+    <input class="in" id="p1" placeholder="Nome Completo" autocomplete="off">
+    <select class="in" id="p2"><option>Masculino</option><option>Feminino</option></select>
+    <input class="in" id="p3" placeholder="Função" autocomplete="off">
+    <input class="in" id="p4" placeholder="Disciplina" autocomplete="off">
+    <input class="in" id="p5" placeholder="Telefone" inputmode="tel">
+    <input class="in" id="p6" type="email" placeholder="E-mail (Opcional)">
+    <p class="er" id="e5" role="alert"></p><button class="bt" id="sv" style="width:auto;margin:10px auto;display:block;padding:10px 26px">Guardar Professor</button>`);
+    let blob=null;
+    $('#ft').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{blob=await redim(f);$('#pv').innerHTML=`<img src="${URL.createObjectURL(blob)}" alt="">`}catch{$('#e5').textContent='Não foi possível ler a foto. Tenta outra.'}};
+    $('#sv').onclick=async()=>{
+      const e=$('#e5'),v=i=>$('#'+i).value.trim();e.textContent='';
+      if(!blob){e.textContent='Escolhe a foto do professor!';return}
+      if(!v('p1')||!v('p3')||!v('p4')||!v('p5')){e.textContent='Preenche o nome, a função, a disciplina e o telefone!';return}
+      $('#sv').disabled=true;
+      try{
+        const img=await subirFoto('Professor_fotos','professor',blob);
+        const {error}=await db.from('Professores').insert({Nome_Completo:v('p1'),Genero:v('p2'),Numero_Funcionario:v('p3'),Disciplina:v('p4'),Telefone:v('p5'),E_mail:v('p6'),Imagem:img,Situacao:true,Escola_id:ctx.escola});
+        if(error)throw error;
+        alert('Professor cadastrado com sucesso!');atras();
+      }catch(x){e.textContent=x.code==='23505'?'Já existe um professor com estes dados.':'Não foi possível guardar. Verifica a ligação e tenta novamente.';$('#sv').disabled=false;console.error(x)}
+    };
+  },
+  async novaTurma(el){
+    const [pr,ex]=await Promise.all([rows('Professores',{Situacao:true}),rows('Turma')]);
+    const op=a=>a.map(v=>`<option>${esc(v)}</option>`).join(''),lb=t=>`<p class="f"><b>${t}</b></p>`;
+    const C=['Creche','Iniciação',...Array.from({length:13},(_,i)=>`${i+1}ª Classe`)];
+    el.innerHTML=tela('Cadastrar Turma',`${lb('Classe')}<select class="in" id="t1">${op(C)}</select>${lb('Turma')}<select class="in" id="t2">${op(['A','B','C','D','E','F'])}</select>${lb('Turno')}<select class="in" id="t3">${op(['Manhã','Tarde','Noite'])}</select>${lb('Director de turma')}<select class="in" id="t4">${pr.length?op(pr.map(p=>p.Nome_Completo)):'<option value="">Sem professores registados</option>'}</select>
+    <p class="er" id="e6" role="alert"></p><button class="bt" id="sv" style="width:auto;margin:10px auto;display:block;padding:10px 26px">Cadastrar Turma</button>`);
+    $('#sv').onclick=async()=>{
+      const e=$('#e6'),v=i=>$('#'+i).value;e.textContent='';
+      if(!v('t4')){e.textContent='Cadastra primeiro um professor para ser director de turma!';return}
+      if(ex.some(r=>r.Selecionar_Classe===v('t1')&&sp(r.Selecionar_Turma,'Turma')===v('t2')&&sp(r.Selecionar_Turno,'Turno')===v('t3'))){e.textContent='Esta turma já existe!';return}
+      $('#sv').disabled=true;
+      const {error}=await db.from('Turma').insert({Selecionar_Classe:v('t1'),Selecionar_Turma:'Turma: '+v('t2'),Selecionar_Turno:v('t3'),Selecionar_Professor:v('t4'),Escola_id:ctx.escola});
+      if(error){e.textContent='Não foi possível cadastrar. Tenta novamente.';$('#sv').disabled=false;console.error(error);return}
+      alert('Turma cadastrada com sucesso!');atras();
+    };
+  },
+  async editarAluno(el,id){
+    const a=await one('Alunos',id);
+    const op=l=>l.map(v=>`<option>${esc(v)}</option>`).join('');
+    const C=['Creche','Iniciação',...Array.from({length:13},(_,i)=>`${i+1}ª Classe`)];
+    el.innerHTML=tela('Editar Aluno',`<div class="ct" id="pvw">${av(a,'lg')}</div>
+    <label class="bt" style="display:block;text-align:center;width:auto;margin:6px auto 10px;padding:10px 18px;cursor:pointer">Alterar foto<input id="ft" type="file" accept="image/*" hidden></label>
+    <input class="in" id="n1" placeholder="Nome Completo" autocomplete="off">
+    <input class="in" id="n2" placeholder="Data de nascimento (DD/MM/AAAA)" inputmode="numeric" maxlength="10">
+    <select class="in" id="n3">${op(['Masculino','Feminino'])}</select>
+    <select class="in" id="n4">${op(C)}</select>
+    <select class="in" id="n5">${op(['A','B','C','D','E','F'])}</select>
+    <select class="in" id="n6">${op(['Manhã','Tarde','Noite'])}</select>
+    <input class="in" id="n7" placeholder="Número do aluno" inputmode="numeric">
+    <input class="in" id="n8" placeholder="Código RFID" autocomplete="off">
+    <input class="in" id="n9" placeholder="Telefone do encarregado" inputmode="tel">
+    <textarea id="n0" placeholder="Observações"></textarea>
+    <p class="er" id="e4" role="alert"></p><button class="bt" id="sv" style="width:auto;margin:10px auto;display:block;padding:10px 26px">Guardar alteração</button>`);
+    const set=(i,v)=>{$('#'+i).value=v??''};
+    set('n1',a.Nome_Completo);set('n2',a.Data_Nascimento);set('n3',a.Genero);set('n4',a.Classe);set('n5',a.Turma);set('n6',a.Turno);set('n7',a.Numero_Aluno);set('n8',a.RFID_UID);set('n9',a.Telefone);set('n0',a.Observacoes);
+    let blob=null;
+    $('#ft').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{blob=await redim(f);$('#pvw').innerHTML=`<span class="av lg"><img src="${URL.createObjectURL(blob)}" alt=""></span>`}catch{$('#e4').textContent='Não foi possível ler a foto. Tenta outra.'}};
+    $('#sv').onclick=async()=>{
+      const e=$('#e4'),v=i=>$('#'+i).value.trim();e.textContent='';
+      if(!v('n1')||!v('n7')||!v('n8')||!v('n9')){e.textContent='Preenche o nome, o número, o código RFID e o telefone!';return}
+      if(!/^\d{2}\/\d{2}\/\d{4}$/.test(v('n2'))){e.textContent='Escreve a data no formato DD/MM/AAAA!';return}
+      $('#sv').disabled=true;
+      try{
+        const d={Nome_Completo:v('n1'),Data_Nascimento:v('n2'),Genero:v('n3'),Classe:v('n4'),Turma:v('n5'),Turno:v('n6'),Numero_Aluno:v('n7'),RFID_UID:v('n8'),Telefone:v('n9'),Observacoes:v('n0')};
+        if(blob)d.Imagem=await subirFoto('Alunos_Fotos','aluno',blob);
+        const {data,error}=await db.from('Alunos').update(d).eq('id',id).select();
+        if(error)throw error;if(!data.length)throw new Error('sem permissão');
+        alert('Alteração bem sucedida!');atras();
+      }catch(x){e.textContent=x.code==='23505'?'Já existe um aluno com este número ou código RFID.':x.message==='sem permissão'?'Sem permissão para alterar. Verifica as regras (RLS) no Supabase.':'Não foi possível guardar. Verifica a ligação e tenta novamente.';$('#sv').disabled=false;console.error(x)}
+    };
+  },
+  async editarProf(el,id){
+    const p=await one('Professores',id);
+    el.innerHTML=tela('Editar Professor',`<div class="ct" id="pvw">${av(p,'lg')}</div>
+    <label class="bt" style="display:block;text-align:center;width:auto;margin:6px auto 10px;padding:10px 18px;cursor:pointer">Alterar foto<input id="ft" type="file" accept="image/*" hidden></label>
+    <input class="in" id="p1" placeholder="Nome Completo" autocomplete="off">
+    <select class="in" id="p2"><option>Masculino</option><option>Feminino</option></select>
+    <input class="in" id="p3" placeholder="Função" autocomplete="off">
+    <input class="in" id="p4" placeholder="Disciplina" autocomplete="off">
+    <input class="in" id="p5" placeholder="Telefone" inputmode="tel">
+    <input class="in" id="p6" type="email" placeholder="E-mail">
+    <p class="er" id="e5" role="alert"></p><button class="bt" id="sv" style="width:auto;margin:10px auto;display:block;padding:10px 26px">Guardar alteração</button>`);
+    const set=(i,v)=>{$('#'+i).value=v??''};
+    set('p1',p.Nome_Completo);set('p2',p.Genero);set('p3',p.Numero_Funcionario);set('p4',p.Disciplina);set('p5',p.Telefone);set('p6',p.E_mail);
+    let blob=null;
+    $('#ft').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{blob=await redim(f);$('#pvw').innerHTML=`<span class="av lg"><img src="${URL.createObjectURL(blob)}" alt=""></span>`}catch{$('#e5').textContent='Não foi possível ler a foto. Tenta outra.'}};
+    $('#sv').onclick=async()=>{
+      const e=$('#e5'),v=i=>$('#'+i).value.trim();e.textContent='';
+      if(!v('p1')||!v('p3')||!v('p4')||!v('p5')){e.textContent='Preenche o nome, a função, a disciplina e o telefone!';return}
+      $('#sv').disabled=true;
+      try{
+        const d={Nome_Completo:v('p1'),Genero:v('p2'),Numero_Funcionario:v('p3'),Disciplina:v('p4'),Telefone:v('p5'),E_mail:v('p6')};
+        if(blob)d.Imagem=await subirFoto('Professor_fotos','professor',blob);
+        const {data,error}=await db.from('Professores').update(d).eq('id',id).select();
+        if(error)throw error;if(!data.length)throw new Error('sem permissão');
+        alert('Alteração bem sucedida!');atras();
+      }catch(x){e.textContent=x.message==='sem permissão'?'Sem permissão para alterar. Verifica as regras (RLS) no Supabase.':'Não foi possível guardar. Verifica a ligação e tenta novamente.';$('#sv').disabled=false;console.error(x)}
+    };
+  },
+  async editarTurma(el,id){
+    const [t,pr,ex]=await Promise.all([one('Turma',id),rows('Professores',{Situacao:true}),rows('Turma')]);
+    const nomes=pr.map(p=>p.Nome_Completo);if(t.Selecionar_Professor&&!nomes.includes(t.Selecionar_Professor))nomes.unshift(t.Selecionar_Professor);
+    const op=a=>a.map(v=>`<option>${esc(v)}</option>`).join(''),lb=x=>`<p class="f"><b>${x}</b></p>`;
+    const C=['Creche','Iniciação',...Array.from({length:13},(_,i)=>`${i+1}ª Classe`)];
+    el.innerHTML=tela('Editar Turma',`${lb('Classe')}<select class="in" id="t1">${op(C)}</select>${lb('Turma')}<select class="in" id="t2">${op(['A','B','C','D','E','F'])}</select>${lb('Turno')}<select class="in" id="t3">${op(['Manhã','Tarde','Noite'])}</select>${lb('Director de turma')}<select class="in" id="t4">${op(nomes)}</select>
+    <p class="mut">Os alunos não mudam de turma automaticamente.</p><p class="er" id="e6" role="alert"></p><button class="bt" id="sv" style="width:auto;margin:10px auto;display:block;padding:10px 26px">Guardar alteração</button>`);
+    const set=(i,v)=>{$('#'+i).value=v??''};
+    set('t1',t.Selecionar_Classe);set('t2',sp(t.Selecionar_Turma,'Turma'));set('t3',sp(t.Selecionar_Turno,'Turno'));set('t4',t.Selecionar_Professor);
+    $('#sv').onclick=async()=>{
+      const e=$('#e6'),v=i=>$('#'+i).value;e.textContent='';
+      if(ex.some(r=>String(r.id)!==String(id)&&r.Selecionar_Classe===v('t1')&&sp(r.Selecionar_Turma,'Turma')===v('t2')&&sp(r.Selecionar_Turno,'Turno')===v('t3'))){e.textContent='Já existe outra turma igual!';return}
+      $('#sv').disabled=true;
+      const {data,error}=await db.from('Turma').update({Selecionar_Classe:v('t1'),Selecionar_Turma:'Turma: '+v('t2'),Selecionar_Turno:v('t3'),Selecionar_Professor:v('t4')}).eq('id',id).select();
+      if(error||!data.length){e.textContent=error?'Não foi possível guardar. Tenta novamente.':'Sem permissão para alterar. Verifica as regras (RLS) no Supabase.';$('#sv').disabled=false;console.error(error);return}
+      alert('Alteração bem sucedida!');atras();
     };
   },
   async presenca(el,id){
