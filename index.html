@@ -473,14 +473,17 @@ const V={
   },
   async presenca(el,id){
     const hoje=hojeISO();
-    const [al,pr,cal,oc]=(await Promise.all([
+    const [al,pr,au,cal,oc]=(await Promise.all([
       db.from('Alunos').select('*').eq('id',id).limit(1),
-      db.from('Presencas').select('*').eq('id_aluno',id).eq('Data',hoje).limit(1),
+      db.from('Presencas').select('*').eq('id_aluno',id).eq('Data',hoje).order('id',{ascending:false}).limit(1),
+      db.from('Ausencia').select('*').eq('id_aluno',id).eq('Data',hoje).limit(1),
       db.from('Calendario_Escolar').select('*').eq('Escola_id',ctx.escola).lte('Data_Inicial',hoje).gte('Data_Final',hoje),
       db.from('Ocorrencias_Disciplinares').select('*').eq('id_aluno',id).order('id',{ascending:false})])).map(g);
     const a=al[0];if(!a)throw new Error('sem aluno');
-    const p=pr[0],bloq=cal.find(c=>c.Tipo&&c.Tipo!=='Dia letivo'),d='-------------';
-    el.innerHTML=tela('Presença do Aluno',`<div class="ct">${av(a,'lg')}</div>`+F('Nome Completo:',a.Nome_Completo)+F('Classe:',a.Classe)+F('Turma:',a.Turma)+F('Turno:',a.Turno)+F('Estado de Hoje:',p?p.Estado:'Sem registo')+F('Hora de Entrada:',p?.Hora_Entrada||d)+F('Hora de saída:',p?.Hora_Saida||d)+F('Data:',p?br(p.Data):d)+
+    const p=pr[0],ab=au[0],est=p?p.Estado:ab?(ab.Estado||'Ausente'):'Sem registo',d='-------------';
+    const ap=c=>c.Aplicacao==='Toda a escola'||c.Aplicacao===a.Classe,ok=['Dia letivo','Provas/Exames'],dia=new Date().getDay();
+    const livre=cal.some(c=>ap(c)&&ok.includes(c.Tipo))&&!cal.some(c=>ap(c)&&!ok.includes(c.Tipo));
+    el.innerHTML=tela('Presença do Aluno',`<div class="ct">${av(a,'lg')}</div>`+F('Nome Completo:',a.Nome_Completo)+F('Classe:',a.Classe)+F('Turma:',a.Turma)+F('Turno:',a.Turno)+F('Estado de Hoje:',est)+F('Hora de Entrada:',p?.Hora_Entrada||d)+F('Hora de saída:',p?.Hora_Saida||d)+F('Data:',p?p.Data:ab?ab.Data:d)+
     `<button class="bt r" id="fv" style="width:auto;margin:14px auto;padding:10px 18px">Registar Falta Vermelha</button>
     <div id="fm" class="hide"><p class="f"><b>Motivo da Ocorrência</b></p><textarea id="mt" placeholder="Explique o motivo da ocorrência..."></textarea><p class="er" id="e2" role="alert"></p><div class="dp"><button class="bt r" id="cn">Cancelar</button><button class="bt" id="rg">Registar</button></div></div>
     <p class="f" style="margin-top:20px"><b>Ocorrências</b></p>${oc.map(o=>`<div class="card"><div>${esc(o.Motivo)}</div><div class="mut">${esc(o.Data)} ${esc(o.Hora)} | ${esc(o.Nome_Professor)}</div></div>`).join('')||'<p class="mut">Sem ocorrências registadas.</p>'}`);
@@ -488,12 +491,13 @@ const V={
     $('#cn').onclick=()=>{$('#fm').classList.add('hide');$('#fv').classList.remove('hide');$('#mt').value='';$('#e2').textContent=''};
     $('#rg').onclick=async()=>{
       const mt=$('#mt').value.trim(),e2=$('#e2');e2.textContent='';
-      if(bloq){e2.textContent=`Hoje: ${bloq.Tipo}. Não é possível registar ocorrências.`;return}
-      if(!p){e2.textContent='Este aluno não teve nenhum registo no dia de hoje.';return}
-      if(!mt){e2.textContent='Escreva o motivo da ocorrência.';return}
+      if(dia===6||dia===0){e2.textContent=`Não é possível registar faltas aos ${dia===6?'sábados':'domingos'}.`;return}
+      if(!livre){e2.textContent='Não é possível registar ocorrências nesta data.';return}
+      if(est==='Sem registo'){e2.textContent='Este aluno não teve nenhum registo no dia de hoje.';return}
+      if(!mt){e2.textContent='Digite o motivo da ocorrência.';return}
       $('#rg').disabled=true;
       const n=new Date(),h=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');
-      const {error}=await db.from('Ocorrencias_Disciplinares').insert({Nome_Completo:a.Nome_Completo,Classe:a.Classe,Turma:a.Turma,Turno:a.Turno,Estado:p.Estado,Hora_Entrada:p.Hora_Entrada,Motivo:mt,Nome_Professor:ctx.nome,Data:br(hoje),Hora:h,id_aluno:id,Escola_id:ctx.escola});
+      const {error}=await db.from('Ocorrencias_Disciplinares').insert({Nome_Completo:a.Nome_Completo,Classe:a.Classe,Turma:a.Turma,Turno:a.Turno,Estado:est,Hora_Entrada:p?p.Hora_Entrada:null,Motivo:mt,Nome_Professor:ctx.nome,Data:br(hoje),Hora:h,id_aluno:id,Escola_id:ctx.escola});
       if(error){e2.textContent='Não foi possível registar. Tente novamente.';$('#rg').disabled=false;return}
       mostrar('presenca',id);
     };
